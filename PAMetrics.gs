@@ -2,6 +2,31 @@
 // CONFIGURATION
 // ==========================================
 
+
+function inicializarPropiedadesSeguras() {
+  const props = PropertiesService.getScriptProperties();
+  props.setProperties({
+    'PA_INITIALS': JSON.stringify({
+      "AC": "Anna Cruz",
+      "PN": "Princess Ncube"
+    }),
+    'PA_EXCEPTIONS': JSON.stringify([
+      {
+        name: "Cardio",
+        spreadsheetId: "1X2_b05lpMRMyyuzzh3RnZpzTl-qKdKJHBAP_Zhx3GcU",
+        sheetNames: ["CARDIO"],
+        memberColumn: "PA Team Member",
+        defaultInitials: "AC"
+      },
+      {
+        name: "Krizza",
+        spreadsheetId: "1atQLcj8NqkOf5MnyGHQZEfPT8Ka5NzqpHNmAnbFHSN8",
+        sheetNames: ["Podiatry", "Fibroscan", "ABI", "MRI", "CT scan", "Nuclear stress test", "DME", "OTHER procedure"]
+      }
+    ])
+  });
+}
+
 /*
 function inicializarPropiedadesSeguras() {
   const props = PropertiesService.getScriptProperties();
@@ -37,7 +62,12 @@ function getPAMetricsData(reportMode, teamName, employeeEmail, startDateStr, end
   }
   
   const EXCEPTIONS = JSON.parse(scriptProps.getProperty('PA_EXCEPTIONS') || '[]');
-  const allPAMembers = [...PA_TEAM_MEMBERS, ...EXCEPTIONS.map(e => e.name)];
+  const PA_INITIALS = JSON.parse(scriptProps.getProperty('PA_INITIALS') || '{}');
+  const allPAMembers = [
+    ...PA_TEAM_MEMBERS,
+    ...EXCEPTIONS.filter(e => !e.memberColumn).map(e => e.name),
+    ...Object.values(PA_INITIALS)            // "Anna Cruz", "Princess Ncube"...
+  ];
   
   let selection = null;
 
@@ -55,7 +85,7 @@ function getPAMetricsData(reportMode, teamName, employeeEmail, startDateStr, end
     let searchString = ((employeeEmail || "") + " " + (finalName || "")).toLowerCase();
     
     for (let i = 0; i < allPAMembers.length; i++) {
-      let memberName = allPAMembers[i].toLowerCase().trim();
+      let memberName = allPAMembers[i].toLowerCase().trim().split(/\s+/)[0];
       
       // Usar RegEx para coincidencia de palabra completa (evita que 'breanna' haga match con 'anna')
       let regex = new RegExp("\\b" + memberName + "\\b", "i");
@@ -70,14 +100,26 @@ function getPAMetricsData(reportMode, teamName, employeeEmail, startDateStr, end
   // Si no es un reporte de PA, retornamos nulo para no interferir con el resto del script
   if (!selection) return null;
 
-  return processPAData(selection, startDateStr, endDateStr, PA_SPREADSHEET_ID, EXCEPTIONS);
+  return processPAData(selection, startDateStr, endDateStr, PA_SPREADSHEET_ID, EXCEPTIONS, PA_INITIALS);
 }
 
 /**
   Procesa la lectura del Excel como texto puro sin zonas horarias
  **/
-function processPAData(selection, startDateStr, endDateStr, PA_SPREADSHEET_ID, EXCEPTIONS) {
-  let targetMembers = (selection === "All") ? [...PA_TEAM_MEMBERS, ...EXCEPTIONS.map(e => e.name)] : [selection];
+function processPAData(selection, startDateStr, endDateStr, PA_SPREADSHEET_ID, EXCEPTIONS, PA_INITIALS) {
+  const sharedSources = EXCEPTIONS.filter(e => e.memberColumn).map(e => e.name);
+  const isSharedPerson = Object.values(PA_INITIALS).includes(selection);
+
+  let personFilter = null;
+  let targetMembers;
+  if (selection === "All") {
+    targetMembers = [...PA_TEAM_MEMBERS, ...EXCEPTIONS.map(e => e.name)];
+  } else if (isSharedPerson) {
+    targetMembers = sharedSources;   // leemos la hoja compartida...
+    personFilter = selection;        // ...pero nos quedamos solo con las filas de esa persona
+  } else {
+    targetMembers = [selection];
+  }
   const mainSpreadsheet = SpreadsheetApp.openById(PA_SPREADSHEET_ID);
   let allRows = [];
 
@@ -156,6 +198,9 @@ function processPAData(selection, startDateStr, endDateStr, PA_SPREADSHEET_ID, E
         const insIdx = headers.findIndex(h => h.includes("insurance") || h.includes("pharmacy plan"));
         const chartIdx = 3; // Columna D
         const nameIdx = 4;  // Columna E
+        const pIdx = (isException && isException.memberColumn)
+          ? headers.findIndex(h => h.includes(String(isException.memberColumn).toLowerCase()))
+          : -1;        
 
         for (let r = headerRowIdx + 1; r < data.length; r++) {
           const row = data[r];
@@ -170,6 +215,13 @@ function processPAData(selection, startDateStr, endDateStr, PA_SPREADSHEET_ID, E
           let chartNum = String(row[chartIdx] || "").trim();
           let patName = String(row[nameIdx] || "").trim();
           let medication = medIdx !== -1 ? String(row[medIdx]).trim() : "Unknown";
+          let rowMember = member;
+          if (isException && isException.memberColumn) {
+            let ini = pIdx !== -1 ? String(row[pIdx]).trim().toUpperCase() : "";
+            if (!ini) ini = String(isException.defaultInitials || "").toUpperCase();
+            rowMember = PA_INITIALS[ini] || ("Sin asignar (" + (ini || "vacío") + ")");
+            if (personFilter && rowMember !== personFilter) continue;
+          }
 
           // --- LÓGICA DE AGRUPAMIENTO PARA OVERDUE ---
           if (chartNum) {
@@ -192,7 +244,7 @@ function processPAData(selection, startDateStr, endDateStr, PA_SPREADSHEET_ID, E
           if (rowDateStr >= startDateStr && rowDateStr <= endDateStr) {
             if (patName || chartNum) patientsThisPeriod.push({ chart: chartNum, name: patName });
             allRows.push({
-              member: member, status: statusRaw, date: rowDateStr,
+              member: rowMember, status: statusRaw, date: rowDateStr,
               medication: medIdx !== -1 ? row[medIdx] : "Unknown",
               insurance: insIdx !== -1 ? row[insIdx] : "Unknown"
             });

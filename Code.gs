@@ -19,9 +19,7 @@ const AUTHORIZED_MANAGERS = [
   "williamortiz@allhealthmedgroup.com",
   "fernandopochintesta@allhealthmedgroup.com",
   "linatascon@allhealthmedgroup.com",
-  "mariacastro@allhealthmedgroup.com",
-  "mateocalderon@allhealthmedgroup.com",
-  "kholilurrahman@allhealthmedgroup.com"
+  "mariacastro@allhealthmedgroup.com"
 ];
 
 const EXCLUDED_AGENTS = [
