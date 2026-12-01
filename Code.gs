@@ -443,8 +443,8 @@ function processFolder(folderId, prefix, months, startDt, endDt, reportMode, ema
     var file = files.next();
     var fileName = file.getName();
     
-    if (fileName.indexOf(prefix) !== -1 && fileName.toLowerCase().indexOf(".csv") !== -1) {
-      if (months.some(function(m) { return fileName.toLowerCase().indexOf(m.toLowerCase()) !== -1; })) {
+    if (doesWeaveFileMatchPeriod(fileName, prefix, months)) {
+      {
         var textData = file.getBlob().getDataAsString("UTF-8");
         if (!textData || textData.trim() === "") continue;
 
@@ -668,8 +668,8 @@ function processCallsFolderV2(folderId, prefix, months, startDt, endDt, reportMo
     var file = files.next();
     var fileName = file.getName();
     
-    if (fileName.indexOf(prefix) !== -1 && fileName.toLowerCase().indexOf(".csv") !== -1) {
-      if (months.some(function(m) { return fileName.toLowerCase().indexOf(m.toLowerCase()) !== -1; })) {
+    if (doesWeaveFileMatchPeriod(fileName, prefix, months)) {
+      {
         var textData = file.getBlob().getDataAsString("UTF-8");
         if (!textData || textData.trim() === "") continue;
 
@@ -926,11 +926,37 @@ function processCallsFolderV2(folderId, prefix, months, startDt, endDt, reportMo
 }
 
 // Auxiliares (sin cambios)
+// Genera pares exactos de { month: "january", year: 2027 } para todos los meses dentro del rango
 function getMonthsInRange(s, e) { 
-  var m=["January","February","March","April","May","June","July","August","September","October","November","December"]; 
-  var r=[m[s.getMonth()]]; 
-  if(s.getMonth()!==e.getMonth()) r.push(m[e.getMonth()]); 
+  var m = ["january","february","march","april","may","june","july","august","september","october","november","december"]; 
+  var r = [];
+  var curr = new Date(s.getFullYear(), s.getMonth(), 1);
+  var endMonth = new Date(e.getFullYear(), e.getMonth(), 1);
+
+  while (curr <= endMonth) {
+    r.push({ month: m[curr.getMonth()], year: curr.getFullYear() });
+    curr.setMonth(curr.getMonth() + 1);
+  }
   return r; 
+}
+
+// Verifica prefijo, extensión CSV, mes y año (si no tiene año en el nombre, asume 2026 por defecto)
+function doesWeaveFileMatchPeriod(fileName, prefix, targetPeriods) {
+  if (fileName.indexOf(prefix) === -1) return false;
+  var lowerName = fileName.toLowerCase();
+  if (lowerName.indexOf(".csv") === -1) return false;
+
+  // Busca un año de 4 dígitos (2020 a 2099) delimitado por _, -, espacio, punto o inicio/fin
+  var yearMatch = fileName.match(/(?:^|[_\-\s\.])(20[2-9]\d)(?:$|[_\-\s\.])/);
+  var fileYear = yearMatch ? parseInt(yearMatch[1], 10) : 2026; // <-- Por defecto 2026
+
+  for (var i = 0; i < targetPeriods.length; i++) {
+    // Coincide el año exacto Y además el nombre contiene el mes correspondiente
+    if (targetPeriods[i].year === fileYear && lowerName.indexOf(targetPeriods[i].month) !== -1) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function compileInsights(m) { var p="Morning (6 AM - 12 PM)", mh=m.hours.morning; if(m.hours.afternoon>mh){p="Afternoon (12 PM - 5 PM)";mh=m.hours.afternoon;} if(m.hours.evening>mh)p="Evening (5 PM onwards)"; return {uniquePatients:Object.keys(m.patients).length, peakTime:p}; }
@@ -1122,8 +1148,8 @@ function runGeminiAnalysis(payload) {
     var folder = DriveApp.getFolderById(SMS_FOLDER_ID); var files = folder.getFiles();
     while (files.hasNext()) {
       var file = files.next(); var fileName = file.getName();
-      if (fileName.indexOf("Weave_SMS_Report") !== -1 && fileName.toLowerCase().indexOf(".csv") !== -1) {
-        if (months.some(function(m) { return fileName.toLowerCase().indexOf(m.toLowerCase()) !== -1; })) {
+      if (doesWeaveFileMatchPeriod(fileName, "Weave_SMS_Report", months)) {
+        {
           var textData = file.getBlob().getDataAsString("UTF-8"); var csvData;
           try { csvData = Utilities.parseCsv(textData); } catch (e) { try { csvData = Utilities.parseCsv(textData.replace(/"/g, "'")); } catch (e2) { continue; } }
           if (!csvData || csvData.length <= 1) continue;
